@@ -1,0 +1,68 @@
+FROM python:3.10-slim
+
+RUN apt-get update && apt-get install -y \
+    libglib2.0-0 \
+    libsm6 \
+    libxrender1 \
+    libxext6 \
+    libgl1 \
+    libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Copy app first
+COPY . .
+
+# Install PaddleOCR + FastAPI stack
+RUN pip install --no-cache-dir \
+    paddlepaddle==2.6.2 \
+    paddleocr==2.6 \
+    pillow \
+    fastapi \
+    uvicorn[standard] \
+    python-multipart
+
+# Install numpy override
+RUN pip install --no-cache-dir --no-deps "numpy==1.26.4"
+
+# COPY download_models.py .
+# Pre-download PaddleOCR models
+# RUN python download_models.py || true
+
+# # Create PaddleOCR cache directories
+# RUN mkdir -p /root/.paddleocr/whl/det/ch/ch_PP-OCRv2_det_infer && \
+#     mkdir -p /root/.paddleocr/whl/rec/ch/ch_PP-OCRv2_rec_infer && \
+#     mkdir -p /root/.paddleocr/whl/cls/ch_ppocr_mobile_v2.0_cls_infer
+
+# # Copy model tarballs
+# COPY models/det/ch_PP-OCRv2_det_infer.tar /root/.paddleocr/whl/det/ch/ch_PP-OCRv2_det_infer/
+# COPY models/rec/ch_PP-OCRv2_rec_infer.tar /root/.paddleocr/whl/rec/ch/ch_PP-OCRv2_rec_infer/
+# COPY models/cls/ch_ppocr_mobile_v2.0_cls_infer.tar /root/.paddleocr/whl/cls/ch_ppocr_mobile_v2.0_cls_infer/
+
+# # Extract them
+# RUN tar -xf /root/.paddleocr/whl/det/ch/ch_PP-OCRv2_det_infer/ch_PP-OCRv2_det_infer.tar -C /root/.paddleocr/whl/det/ch/ch_PP-OCRv2_det_infer && \
+#     tar -xf /root/.paddleocr/whl/rec/ch/ch_PP-OCRv2_rec_infer/ch_PP-OCRv2_rec_infer.tar -C /root/.paddleocr/whl/rec/ch/ch_PP-OCRv2_rec_infer && \
+#     tar -xf /root/.paddleocr/whl/cls/ch_ppocr_mobile_v2.0_cls_infer/ch_ppocr_mobile_v2.0_cls_infer.tar -C /root/.paddleocr/whl/cls/ch_ppocr_mobile_v2.0_cls_infer
+
+
+
+
+
+RUN mkdir -p /root/.paddleocr/ocr/det/ch/ch_PP-OCRv2_det_infer && \
+    mkdir -p /root/.paddleocr/ocr/rec/ch/ch_PP-OCRv2_rec_infer && \
+    mkdir -p /root/.paddleocr/ocr/cls/ch_ppocr_mobile_v2.0_cls_infer
+
+COPY models/det/ch_PP-OCRv2_det_infer.tar /root/.paddleocr/ocr/det/ch/ch_PP-OCRv2_det_infer/
+COPY models/rec/ch_PP-OCRv2_rec_infer.tar /root/.paddleocr/ocr/rec/ch/ch_PP-OCRv2_rec_infer/
+COPY models/cls/ch_ppocr_mobile_v2.0_cls_infer.tar /root/.paddleocr/ocr/cls/ch_ppocr_mobile_v2.0_cls_infer/
+
+RUN tar -xf /root/.paddleocr/ocr/det/ch/ch_PP-OCRv2_det_infer/ch_PP-OCRv2_det_infer.tar -C /root/.paddleocr/ocr/det/ch/ch_PP-OCRv2_det_infer && \
+    tar -xf /root/.paddleocr/ocr/rec/ch/ch_PP-OCRv2_rec_infer/ch_PP-OCRv2_rec_infer.tar -C /root/.paddleocr/ocr/rec/ch/ch_PP-OCRv2_rec_infer && \
+    tar -xf /root/.paddleocr/ocr/cls/ch_ppocr_mobile_v2.0_cls_infer/ch_ppocr_mobile_v2.0_cls_infer.tar -C /root/.paddleocr/ocr/cls/ch_ppocr_mobile_v2.0_cls_infer
+
+
+
+
+# Cloud Run injects $PORT automatically
+CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8080"]

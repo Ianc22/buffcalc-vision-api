@@ -1,0 +1,110 @@
+# visions_geom/geometry/panel_and_tabs.py
+
+# visions_geom/geometry/panel_and_tabs.py
+
+import numpy as np
+from PIL import Image
+
+from visions_geom.geometry.phase_spec import run_ordered_threshold_pipeline
+from visions_geom.geometry.geometry import PhaseSpec
+
+
+# ------------------------------------------------------------
+# VERTICAL SIGNAL + CLUSTER HELPERS
+# ------------------------------------------------------------
+
+def vertical_signal(img):
+    """
+    Compute a smoothed vertical edge-strength profile.
+    """
+    arr = np.array(img.convert("L"), dtype=np.int32)
+    grad = np.abs(np.diff(arr, axis=0))
+    row_strength = grad.sum(axis=1)
+    smoothed = np.convolve(row_strength, np.ones(7) / 7, mode="same")
+    return smoothed
+
+
+def cluster_edges(indices, gap=2):
+    """
+    Group consecutive strong-edge indices into clusters.
+    """
+    if len(indices) == 0:
+        return []
+
+    clusters = []
+    current = [indices[0]]
+
+    for y in indices[1:]:
+        if y - current[-1] <= gap:
+            current.append(y)
+        else:
+            clusters.append(current)
+            current = [y]
+
+    clusters.append(current)
+    return clusters
+
+
+def scan_region(signal, start, end, thr_ratio):
+    """
+    Scan a vertical-signal region for clusters above a threshold ratio.
+    """
+    region = signal[start:end]
+    thr = region.max() * thr_ratio
+    strong = np.where(region > thr)[0]
+    clusters = cluster_edges(strong)
+
+    # Convert cluster indices back to global coordinates
+    return [[start + y for y in c] for c in clusters]
+
+
+# ------------------------------------------------------------
+# GENERIC GEOMETRY PIPELINE (PhaseSpec-driven)
+# ------------------------------------------------------------
+
+def detect_geometry_raw(img, phases: list[PhaseSpec]):
+    """
+    Generic vertical geometry detector using the ordered PhaseSpec pipeline.
+    """
+    signal = vertical_signal(img)
+    geom = run_ordered_threshold_pipeline(signal, phases)
+    return geom
+
+
+# ------------------------------------------------------------
+# REGION EXTRACTION
+# ------------------------------------------------------------
+
+def extract_regions(image, geom):
+    """
+    Extract panel, tab row, and content regions using detected geometry.
+    """
+    panel_top = geom["panel_top"]
+    tab_top = geom["tab_top"]
+    tab_bottom = geom["tab_bottom"]
+    panel_bottom = geom["panel_bottom"]
+
+    w, h = image.size
+
+    panel = image.crop((0, panel_top, w, panel_bottom))
+    tab_row = image.crop((0, tab_top, w, tab_bottom))
+    content = image.crop((0, tab_bottom, w, panel_bottom))
+
+    return {
+        "panel": panel,
+        "tab_row": tab_row,
+        "content": content,
+    }
+
+
+# ------------------------------------------------------------
+# LEGACY (kept only for reference; not used by modern pipeline)
+# ------------------------------------------------------------
+
+# All old 3-phase logic, horizontal fallback, and bottom-slice logic
+# have been intentionally removed from the active code path.
+# If needed for debugging or historical comparison, move them into:
+#
+#   visions_geom/legacy/panel_and_tabs_legacy.py
+#
+# This keeps the modern geometry engine clean and future-proof.

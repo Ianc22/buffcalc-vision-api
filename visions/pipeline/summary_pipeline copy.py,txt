@@ -1,0 +1,514 @@
+# visions/pipeline/summary_pipeline.py
+
+from PIL import Image
+import io
+from fastapi.responses import StreamingResponse
+
+from visions.crop import crop_summary_right
+from visions.header_service import extract_header
+from visions.postprocess_service import extract_summary
+from visions.row_service import merge_blocks_into_rows
+from visions.shared.logger import debug_log
+from visions.shared.ocr_engine import PaddleOCREngine
+from visions.shared.side_block_finder import find_side_block
+from visions.table_service import extract_battle_stats, extract_table
+
+class SummaryPipeline:
+    """
+    Handles the full battle-report summary extraction:
+    OCR → rows → header → table → summary → stats
+    """
+
+    def __init__(self, ocr_engine: PaddleOCREngine):
+        self.ocr_engine = ocr_engine
+
+    # ---------------------------------------------------------
+    # Safe wrapper for fragile parsing stages
+    # ---------------------------------------------------------
+    def _safe(self, fn, *args):
+        try:
+            return fn(*args)
+        except Exception as e:
+            return {"error": f"{fn.__name__} failed: {e}"}
+
+
+    # ---------------------------------------------------------
+    # Fragile stages (private helpers)
+    # ---------------------------------------------------------
+    def _crop(self, img, blocks):
+        try:
+            cropped, bounds = crop_summary_right(img, blocks)
+
+            # Validate bounds
+            if bounds[2] <= bounds[0] or bounds[3] <= bounds[1]:
+                raise ValueError(f"Invalid crop bounds: {bounds}")
+
+            # Validate image object
+            if cropped is None or cropped.width == 0 or cropped.height == 0:
+                raise ValueError(f"Empty crop produced: {bounds}")
+
+            return cropped, bounds
+
+        except Exception as e:
+            return None, {"error": f"crop_failed: {e}"}
+
+    def _merge_rows(self, crop_blocks):
+        try:
+            return merge_blocks_into_rows(crop_blocks)
+        except Exception as e:
+            return {"error": f"merge_rows_failed: {e}"}
+
+    def _extract_header(self, rows):
+        return extract_header(rows)
+
+    def _extract_table(self, rows):
+        return extract_table(rows)
+
+    def _extract_summary(self, table, rows):
+        return extract_summary(table, rows)
+
+    def _extract_stats(self, rows, summary):
+        return extract_battle_stats(merge_header_blocks(rows), summary)
+
+    # ---------------------------------------------------------
+    # Orchestrator
+    # ---------------------------------------------------------
+    def run(self, img, full_blocks, back_anchor, container_left, container_top):
+        """
+        Extracts header + table from a summary screenshot.
+        full_blocks: OCR blocks from VisionPipeline (full image)
+        back_anchor: (y, left_x)
+        container_left: left boundary of right column
+        container_top: top boundary of scroll container (BACK y)
+        """
+
+        try:
+            return self._run_internal(img, full_blocks, back_anchor, container_left, container_top)
+        except Exception as e:
+            debug_log("=== Exception -> SummaryPipeline.run ===", str(e))
+            return {
+                "type": "summary",
+                "error": "pipeline_failed",
+                "details": str(e)
+            }
+
+    def _run_internal(self, img, full_blocks, back_anchor, container_left, container_top):
+        debug_log("=== SummaryPipeline START ===")
+        debug_log("=== Full Blocks ===", full_blocks)
+
+        # 🎉 TODO:
+        # back_anchor is useful
+        # It just wasn’t needed for the right‑column crop
+        # You should log it and keep it for future left‑column work
+        # Adding a simple debug_log is enough for now
+        back_y, back_left = back_anchor 
+        debug_log(f"BACK anchor → y={back_y}, left={back_left}")
+        
+        w, h = img.size
+
+        # -----------------------------------------
+        # 1) Crop right column (header + table)
+        # -----------------------------------------
+        debug_log(f"Cropping right column at x={container_left}, y={container_top}")
+        right_col = img.crop((container_left, container_top, w, h))
+        right_blocks = self.ocr_engine.run(right_col)["blocks"]
+        debug_log(f"Right column OCR → {len(right_blocks)} blocks")
+
+        # return {
+        #     "player_rows": player_rows,
+        #     "enemy_rows": enemy_rows,
+        #     "right_blocks": right_blocks,
+        # }
+
+
+        # -----------------------------------------
+        # 2) Detect banner edges + header bottom
+        # -----------------------------------------
+        debug_log("Detecting banner edges…")
+        left_edge, right_edge = detect_banner_edges(right_col, right_blocks)
+        debug_log(f"Banner edges → left={left_edge}, right={right_edge}")
+
+        debug_log("Detecting header bottom…")
+        header_bottom = detect_header_bottom(right_blocks)
+        debug_log(f"Header bottom → y={header_bottom}")
+
+        # -----------------------------------------
+        # 3) Crop middle header region (columns 2–4)
+        # -----------------------------------------
+        debug_log("Cropping middle header region…")
+        header_crop = crop_header_middle(right_col, left_edge, right_edge, header_bottom)
+
+        header_blocks = self.ocr_engine.run(header_crop)["blocks"]
+        debug_log(f"Header OCR → {len(header_blocks)} blocks")
+
+        # -----------------------------------------
+        # 4) Split into player + enemy clusters
+        # -----------------------------------------
+        player_rows, enemy_rows = split_player_enemy_blocks(
+            header_blocks,
+            left_edge,
+            right_edge
+        )
+
+        debug_log(f"Player header blocks → {len(player_rows)}")
+        debug_log(f"Enemy header blocks → {len(enemy_rows)}")
+
+        # -----------------------------------------
+        # 5) Parse headers
+        # -----------------------------------------
+        player_header = extract_entity_header(player_rows)
+        enemy_header  = extract_entity_header(enemy_rows)
+
+        debug_log("Player header parsed:", player_header)
+        debug_log("Enemy header parsed:", enemy_header)
+
+
+        # return {
+        #         "right_blocks": [serialize_block(b) for b in right_blocks],
+        #         "player_rows": [serialize_block(b) for b in player_rows],
+        #         "player_header": [serialize_block(b) for b in player_header],
+        #         "enemy_rows": [serialize_block(b) for b in enemy_rows],
+        #         "enemy_header": [serialize_block(b) for b in enemy_header],
+        # }
+        
+        # -----------------------------------------
+        # 6) Extract casualty ratio from full OCR
+        # -----------------------------------------
+        ratio = extract_casualty_ratio(right_blocks)
+        debug_log(f"Casualty ratio detected → {ratio}")
+
+        # -----------------------------------------
+        # 7) Compute table top boundary
+        # -----------------------------------------
+        # player_bottom = get_crop_bottom(player_crop)
+        # enemy_bottom  = get_crop_bottom(enemy_crop)
+        table_top  = find_ratio_bottom(right_blocks)
+
+        debug_log(f"Table top boundary → {table_top}")
+
+        # def draw_debug_overlay(img, container_left, container_top, table_top, right_col):
+        #     from PIL import ImageDraw
+
+        #     overlay = img.copy()
+        #     draw = ImageDraw.Draw(overlay)
+
+        #     # Right column bounds
+        #     rc_left = container_left
+        #     rc_top = container_top
+        #     rc_right = container_left + right_col.width
+        #     rc_bottom = container_top + right_col.height
+
+        #     # Table region inside full image
+        #     table_left = container_left
+        #     table_right = rc_right
+        #     table_bottom = rc_bottom
+
+        #     # Draw right column boundary (blue)
+        #     draw.rectangle(
+        #         [(rc_left, rc_top), (rc_right, rc_bottom)],
+        #         outline="blue",
+        #         width=4
+        #     )
+
+        #     # Draw table boundary (green)
+        #     draw.rectangle(
+        #         [(table_left, table_top), (table_right, table_bottom)],
+        #         outline="green",
+        #         width=4
+        #     )
+
+        #     return overlay
+
+        # -----------------------------------------
+        # 8) Crop table region
+        # -----------------------------------------
+        right_w, right_h = right_col.size
+        debug_log("Cropping table region…")
+
+        table_crop = right_col.crop((
+            0,
+            table_top - container_top,
+            right_w,
+            right_h
+        ))
+
+        table_rows = self.ocr_engine.run(table_crop)["blocks"]
+        debug_log(f"Table OCR → {len(table_rows)} blocks")
+
+        # -----------------------------------------
+        # 7) Parse table
+        # -----------------------------------------
+        merged_table_rows = merge_blocks_into_rows(table_rows)
+        table = extract_table(merged_table_rows)
+        debug_log("Table parsed:", table)
+
+        # -----------------------------------------
+        # 9) Merge + return
+        # -----------------------------------------
+        header = {
+            **player_header,
+            **enemy_header,
+            "casualty_ratio": ratio,
+        }
+
+        debug_log("=== SummaryPipeline DONE ===")
+        # debug_overlay = draw_debug_overlay(
+        #     img,
+        #     container_left,
+        #     container_top,
+        #     table_top,
+        #     right_col
+        # )
+
+        return {
+            "type": "summary",
+            "header": header,
+            "table": table,
+            "debug": {
+                "full_ocr": [serialize_block(b) for b in full_blocks],
+                "player_crop_blocks": [serialize_block(b) for b in player_rows],
+                "enemy_crop_blocks": [serialize_block(b) for b in enemy_rows],
+                "table_crop_blocks": [serialize_block(b) for b in table_rows],
+                # "debug_overlay": debug_overlay,
+
+            }
+    }
+
+
+def serialize_block(b):
+    # PaddleOCR tuple format
+    if isinstance(b, tuple) and len(b) == 2:
+        box, (text, conf) = b
+        return {
+            "text": text,
+            "confidence": conf,
+            "quad": box,
+        }
+    return b
+
+def get_crop_bottom(crop_img: Image.Image):
+    return crop_img.size[1]
+
+import re
+
+def find_ratio_bottom(blocks):
+    for b in blocks:
+        text = b.get("text") or ""
+        if not text:
+            continue
+        if re.search(r"\b\d+:\d+\+?\b", text):
+            ys = [p[1] for p in b.get("quad", [])]
+            return max(ys) if ys else 0
+    return 0
+
+
+def extract_casualty_ratio(blocks):
+    for b in blocks:
+        text = b.get("text") or ""
+        if not text:
+            continue
+        m = re.search(r"\b\d+:\d+\+?\b", text)
+        if m:
+            return m.group(0)
+    return None
+
+
+def merge_header_blocks(blocks):
+    return [{"blocks": blocks}]
+
+def extract_entity_header(rows):
+    grouped = group_blocks_by_row(rows)
+    return extract_header(grouped)
+
+def normalize_block(b):
+    # PaddleOCR tuple format
+    if isinstance(b, tuple) and len(b) == 2:
+        box, (text, conf) = b
+        # compute center_y from quad
+        ys = [p[1] for p in box]
+        center_y = sum(ys) / len(ys)
+        return {
+            "text": text,
+            "confidence": conf,
+            "center_y": center_y,
+            "quad": box,
+        }
+    return b
+
+
+def group_blocks_by_row(blocks, y_threshold=25):
+    norm = [normalize_block(b) for b in blocks]
+    rows = []
+    for b in sorted(norm, key=lambda x: x["center_y"]):
+        if not rows:
+            rows.append([b])
+            continue
+        last_row = rows[-1]
+        if abs(b["center_y"] - last_row[-1]["center_y"]) <= y_threshold:
+            last_row.append(b)
+        else:
+            rows.append([b])
+    return [{"blocks": row} for row in rows]
+
+
+def detect_banner_edges(img, blocks):
+    """
+    Detects the right edge of the left banner (col1)
+    and the left edge of the right banner (col5).
+    Uses OCR block width + top position as signals.
+    """
+
+    w, h = img.size
+
+    # Banner blocks are wide, near the top, and contain no digits
+    banner_blocks = []
+    for b in blocks:
+        text = b["text"]
+        x0, y0, x1, y1 = b["bbox"]
+
+        if y1 < 250 and (x1 - x0) > w * 0.10:
+            if not any(c.isdigit() for c in text):
+                banner_blocks.append(b)
+
+    if not banner_blocks:
+        # Fallback: assume 15% width banners
+        return int(w * 0.15), int(w * 0.85)
+
+    left_banner_right_x = max(
+        b["bbox"][2] for b in banner_blocks if b["center_x"] < w / 2
+    )
+    right_banner_left_x = min(
+        b["bbox"][0] for b in banner_blocks if b["center_x"] > w / 2
+    )
+
+    return left_banner_right_x, right_banner_left_x
+
+def detect_header_bottom(blocks):
+    """
+    Finds the bottom Y of the header by locating the casualty ratio block.
+    """
+
+    for b in blocks:
+        t = b["text"].lower().replace(" ", "")
+        if "casualty" in t:
+            return b["bbox"][3] + 10
+
+    # Fallback: safe default
+    return 260
+
+
+def crop_header_middle(img, left_edge, right_edge, header_bottom_y):
+    return img.crop((left_edge, 0, right_edge, header_bottom_y))
+
+def split_player_enemy_blocks(blocks, left_edge, right_edge):
+    """
+    Splits blocks into player-side and enemy-side clusters
+    based on X position inside the middle region.
+    """
+
+    mid = (left_edge + right_edge) / 2
+
+    player_blocks = [b for b in blocks if b["center_x"] < mid]
+    enemy_blocks  = [b for b in blocks if b["center_x"] >= mid]
+
+    return player_blocks, enemy_blocks
+
+
+def crop_header_region(img, blocks, side):
+    block = find_side_block(blocks, side=side)
+    if not block:
+        debug_log(f"crop_header_region: no block found for side={side}")
+        return img.crop((0, 0, 1, 1))  # tiny fallback
+
+    cx = block["center_x"]
+    cy = block["center_y"]
+
+    CROP_W = 400
+    CROP_H = 140
+
+    w, h = img.size
+
+    left = max(0, int(cx - CROP_W // 2))
+    top = max(0, int(cy - CROP_H // 2))
+    right = min(w, int(cx + CROP_W // 2))
+    bottom = min(h, int(cy + CROP_H // 2))
+
+    debug_log(f"crop_header_region[{side}] → {(left, top, right, bottom)}")
+    return img.crop((left, top, right, bottom))
+
+
+# def crop_header_region(img, block, w, h):
+#     cx = block["center_x"]
+#     cy = block["center_y"]
+#     CROP_W = 400
+#     CROP_H = 140
+#     left = max(0, int(cx - CROP_W // 2))
+#     top = max(0, int(cy - CROP_H // 2))
+#     right = min(w, int(cx + CROP_W // 2))
+#     bottom = min(h, int(cy + CROP_H // 2))
+#     debug_log('crop_header_region', (left, top, right, bottom))
+#     return img.crop((left, top, right, bottom))
+
+    # def _run_internal(self, img: Image.Image):
+    #     debug_log("=== SummaryPipeline START ===")
+
+    #     # 1) Full OCR (simple, stable)
+    #     full_blocks = self.ocr_engine.run(img)["blocks"]
+    #     debug_log(f"Full OCR → {len(full_blocks)} blocks")
+
+    #     # 2) Detect summary top (simple, stable)
+    #     top_y = find_summary_top_y(full_blocks, img.size[1])
+    #     debug_log(f"Summary top_y detected → {top_y}")
+
+    #     # 3) Crop right column (fragile)
+    #     cropped, crop_bounds = self._crop(img, full_blocks)
+    #     debug_log("Cropped right column")
+
+    #     # If crop failed, return early
+    #     if cropped is None:
+    #         return {
+    #             "type": "summary",
+    #             "error": "crop_failed",
+    #             "details": crop_bounds,   # contains the error dict
+    #             "debug": {
+    #                 "full_ocr": full_blocks,
+    #                 "crop_bounds": crop_bounds
+    #             }
+    #         }
+
+    #     # 4) OCR cropped region (simple)
+    #     crop_blocks = self.ocr_engine.run(cropped)["blocks"]
+    #     debug_log(f"Cropped OCR → {len(crop_blocks)} blocks")
+
+    #     # 5) Merge rows (fragile)
+    #     rows = self._merge_rows(crop_blocks)
+    #     debug_log(f"Row merge → {len(rows) if isinstance(rows, list) else 'error'}")
+
+    #     # 6–9) Parsing stages (fragile)
+    #     header = self._safe(self._extract_header, rows)
+    #     debug_log("Header extracted:", header)
+
+    #     table = self._safe(self._extract_table, rows)
+    #     debug_log("Table extracted:", table)
+
+    #     summary = self._safe(self._extract_summary, table, rows)
+    #     debug_log("Summary extracted:", summary)
+
+    #     stats = self._safe(self._extract_stats, rows, summary)
+    #     debug_log("Battle stats extracted:", stats)
+
+    #     debug_log("=== SummaryPipeline END ===")
+
+    #     return {
+    #         "type": "summary",
+    #         "header": header,
+    #         "table": table,
+    #         "summary": summary,
+    #         "stats": stats,
+    #         "debug": {
+    #             "full_ocr": full_blocks,
+    #             "crop_ocr": crop_blocks,
+    #             "rows": rows,
+    #             "crop_bounds": crop_bounds,
+    #         }
+    #     }

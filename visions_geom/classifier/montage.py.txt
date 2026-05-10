@@ -1,0 +1,220 @@
+# visions_geom/classifier/montage.py
+
+# Creating montage of tab segments: raw, white-suppressed, and yellow-boosted versions side-by-side with labels
+# TODO:
+from PIL import Image, ImageDraw, ImageFont
+import os
+
+# Directory and filename base
+results_dir = "/mnt/data"
+fname = "tab_button"
+num_tabs = 4
+
+# Load images and create montages
+images_per_tab = []
+labels = ["Raw", "White-Suppressed", "Yellow-Boosted"]
+
+for i in range(num_tabs):
+    raw_path = os.path.join(results_dir, f"{fname}_{i}.png")
+    clean_path = os.path.join(results_dir, f"{fname}_clean_{i}.png")
+    boosted_path = os.path.join(results_dir, f"{fname}_boosted_{i}.png")
+    
+    raw = Image.open(raw_path)
+    clean = Image.open(clean_path)
+    boosted = Image.open(boosted_path)
+    
+    # Resize all to same height
+    target_height = max(raw.height, clean.height, boosted.height)
+    def resize_to_height(img):
+        w, h = img.size
+        scale = target_height / h
+        return img.resize((int(w * scale), target_height))
+    
+    raw = resize_to_height(raw)
+    clean = resize_to_height(clean)
+    boosted = resize_to_height(boosted)
+    
+    # Add labels
+    def add_label(img, text):
+        label_height = 20
+        labeled = Image.new("RGB", (img.width, img.height + label_height), (255, 255, 255))
+        labeled.paste(img, (0, label_height))
+        draw = ImageDraw.Draw(labeled)
+        draw.text((5, 0), text, fill=(0, 0, 0))
+        return labeled
+
+    labeled_raw = add_label(raw, "Raw")
+    labeled_clean = add_label(clean, "White-Suppressed")
+    labeled_boosted = add_label(boosted, "Yellow-Boosted")
+    
+    # Concatenate horizontally
+    total_width = labeled_raw.width + labeled_clean.width + labeled_boosted.width
+    montage = Image.new("RGB", (total_width, labeled_raw.height), (255, 255, 255))
+    montage.paste(labeled_raw, (0, 0))
+    montage.paste(labeled_clean, (labeled_raw.width, 0))
+    montage.paste(labeled_boosted, (labeled_raw.width + labeled_clean.width, 0))
+    
+    images_per_tab.append(montage)
+
+# Stack all montages vertically
+montage_height = sum(img.height for img in images_per_tab)
+montage_width = max(img.width for img in images_per_tab)
+final_montage = Image.new("RGB", (montage_width, montage_height), (255, 255, 255))
+
+y_offset = 0
+for img in images_per_tab:
+    final_montage.paste(img, (0, y_offset))
+    y_offset += img.height
+
+# Save final montage
+montage_path = os.path.join(results_dir, "tab_segment_montage.png")
+final_montage.save(montage_path)
+
+print("Saved horizontal montage of tab segments as 'tab_segment_montage.png'")
+
+
+
+# Creating montage of tab segments: raw, white-suppressed, and yellow-boosted versions side-by-side with labels
+
+from PIL import Image, ImageDraw, ImageFont
+import os
+
+# Directory and filename base
+results_dir = "/mnt/data"
+fname = "tab_button"
+num_tabs = 4
+
+# Load images and create montages
+images_per_tab = []
+labels = ["Raw", "White-Suppressed", "Yellow-Boosted"]
+
+for i in range(num_tabs):
+    raw_path = os.path.join(results_dir, f"{fname}_{i}.png")
+    clean_path = os.path.join(results_dir, f"{fname}_clean_{i}.png")
+    boosted_path = os.path.join(results_dir, f"{fname}_boosted_{i}.png")
+    
+    raw = Image.open(raw_path)
+    clean = Image.open(clean_path)
+    boosted = Image.open(boosted_path)
+    
+    # Resize all to same height
+    target_height = max(raw.height, clean.height, boosted.height)
+    def resize_to_height(img):
+        w, h = img.size
+        scale = target_height / h
+        return img.resize((int(w * scale), target_height))
+    
+    raw = resize_to_height(raw)
+    clean = resize_to_height(clean)
+    boosted = resize_to_height(boosted)
+    
+    # Add labels
+    def add_label(img, text):
+        label_height = 20
+        labeled = Image.new("RGB", (img.width, img.height + label_height), (255, 255, 255))
+        labeled.paste(img, (0, label_height))
+        draw = ImageDraw.Draw(labeled)
+        draw.text((5, 0), text, fill=(0, 0, 0))
+        return labeled
+
+    labeled_raw = add_label(raw, "Raw")
+    labeled_clean = add_label(clean, "White-Suppressed")
+    labeled_boosted = add_label(boosted, "Yellow-Boosted")
+    
+    # Concatenate horizontally
+    total_width = labeled_raw.width + labeled_clean.width + labeled_boosted.width
+    montage = Image.new("RGB", (total_width, labeled_raw.height), (255, 255, 255))
+    montage.paste(labeled_raw, (0, 0))
+    montage.paste(labeled_clean, (labeled_raw.width, 0))
+    montage.paste(labeled_boosted, (labeled_raw.width + labeled_clean.width, 0))
+    
+    images_per_tab.append(montage)
+
+# Stack all montages vertically
+montage_height = sum(img.height for img in images_per_tab)
+montage_width = max(img.width for img in images_per_tab)
+final_montage = Image.new("RGB", (montage_width, montage_height), (255, 255, 255))
+
+y_offset = 0
+for img in images_per_tab:
+    final_montage.paste(img, (0, y_offset))
+    y_offset += img.height
+
+# Save final montage
+montage_path = os.path.join(results_dir, "tab_segment_montage.png")
+final_montage.save(montage_path)
+
+print("Saved horizontal montage of tab segments as 'tab_segment_montage.png'")
+
+
+# Creating montage of tab segments: raw, white-suppressed, and yellow-boosted versions side-by-side with labels
+
+from PIL import Image, ImageDraw, ImageFont
+import os
+
+# Directory and filename base
+results_dir = "/mnt/data"
+fname = "tab_button"
+num_tabs = 4
+
+# Load images and create montages
+images_per_tab = []
+labels = ["Raw", "White-Suppressed", "Yellow-Boosted"]
+
+for i in range(num_tabs):
+    raw_path = os.path.join(results_dir, f"{fname}_{i}.png")
+    clean_path = os.path.join(results_dir, f"{fname}_clean_{i}.png")
+    boosted_path = os.path.join(results_dir, f"{fname}_boosted_{i}.png")
+    
+    raw = Image.open(raw_path)
+    clean = Image.open(clean_path)
+    boosted = Image.open(boosted_path)
+    
+    # Resize all to same height
+    target_height = max(raw.height, clean.height, boosted.height)
+    def resize_to_height(img):
+        w, h = img.size
+        scale = target_height / h
+        return img.resize((int(w * scale), target_height))
+    
+    raw = resize_to_height(raw)
+    clean = resize_to_height(clean)
+    boosted = resize_to_height(boosted)
+    
+    # Add labels
+    def add_label(img, text):
+        label_height = 20
+        labeled = Image.new("RGB", (img.width, img.height + label_height), (255, 255, 255))
+        labeled.paste(img, (0, label_height))
+        draw = ImageDraw.Draw(labeled)
+        draw.text((5, 0), text, fill=(0, 0, 0))
+        return labeled
+
+    labeled_raw = add_label(raw, "Raw")
+    labeled_clean = add_label(clean, "White-Suppressed")
+    labeled_boosted = add_label(boosted, "Yellow-Boosted")
+    
+    # Concatenate horizontally
+    total_width = labeled_raw.width + labeled_clean.width + labeled_boosted.width
+    montage = Image.new("RGB", (total_width, labeled_raw.height), (255, 255, 255))
+    montage.paste(labeled_raw, (0, 0))
+    montage.paste(labeled_clean, (labeled_raw.width, 0))
+    montage.paste(labeled_boosted, (labeled_raw.width + labeled_clean.width, 0))
+    
+    images_per_tab.append(montage)
+
+# Stack all montages vertically
+montage_height = sum(img.height for img in images_per_tab)
+montage_width = max(img.width for img in images_per_tab)
+final_montage = Image.new("RGB", (montage_width, montage_height), (255, 255, 255))
+
+y_offset = 0
+for img in images_per_tab:
+    final_montage.paste(img, (0, y_offset))
+    y_offset += img.height
+
+# Save final montage
+montage_path = os.path.join(results_dir, "tab_segment_montage.png")
+final_montage.save(montage_path)
+
+print("Saved horizontal montage of tab segments as 'tab_segment_montage.png'")

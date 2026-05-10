@@ -1,0 +1,39 @@
+# tools/preload_skill_icons.py
+
+from io import BytesIO
+
+import requests
+from icons.resolver import resolve_skill_icon
+from PIL import Image
+
+from db.connection import get_db
+from icons.hashing import compute_phash
+
+
+def preload_skill_icons():
+    conn = get_db()
+    cur = conn.cursor()
+
+    cur.execute("SELECT name FROM skills ORDER BY name")
+    skills = [row[0] for row in cur.fetchall()]
+
+    for name in skills:
+        url = resolve_skill_icon(name)
+        print(f"Hashing skill icon: {name} → {url}")
+
+        img = Image.open(BytesIO(requests.get(url).content))
+        phash = compute_phash(img)
+
+        cur.execute("""
+            INSERT INTO icon_hashes (icon_type, name, phash)
+            VALUES ('skill', %s, %s)
+            ON CONFLICT (icon_type, name)
+            DO UPDATE SET phash = EXCLUDED.phash;
+        """, (name, str(phash)))
+
+    conn.commit()
+    cur.close()
+    conn.close()
+
+if __name__ == "__main__":
+    preload_skill_icons()

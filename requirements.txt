@@ -1,0 +1,8 @@
+# flask
+# paddlepaddle==2.6.2
+# paddleocr==2.6
+# pillow
+google-cloud-firestore
+google-cloud-storage
+firebase-admin
+flask_cors

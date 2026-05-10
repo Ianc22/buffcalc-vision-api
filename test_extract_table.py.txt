@@ -1,0 +1,221 @@
+from table_service import extract_table
+
+# -----------------------------------------
+# Paste your OCR rows here for quick testing
+# -----------------------------------------
+
+rows = [
+    {
+      "y": 36,
+      "blocks": [
+        {
+          "text": "*#076",
+          "confidence": 0.8156324625015259,
+          "center_x": 221.5,
+          "center_y": 36
+        }
+      ]
+    },
+    {
+      "y": 69.75,
+      "blocks": [
+        {
+          "text": "ITSL]Tashen",
+          "confidence": 0.8576123714447021,
+          "center_x": 246,
+          "center_y": 70.5
+        },
+        {
+          "text": "LV.35CommonTribe",
+          "confidence": 0.9737173318862915,
+          "center_x": 829,
+          "center_y": 69
+        }
+      ]
+    },
+    {
+      "y": 112.625,
+      "blocks": [
+        {
+          "text": "-17.406",
+          "confidence": 0.9650243520736694,
+          "center_x": 264,
+          "center_y": 111
+        },
+        {
+          "text": "1:10+",
+          "confidence": 0.8758401870727539,
+          "center_x": 559,
+          "center_y": 117.5
+        },
+        {
+          "text": "960.000",
+          "confidence": 0.9216606020927429,
+          "center_x": 856.5,
+          "center_y": 111
+        }
+      ]
+    },
+    {
+      "y": 139.125,
+      "blocks": [
+        {
+          "text": "（259.816)",
+          "confidence": 0.8771106004714966,
+          "center_x": 114.5,
+          "center_y": 134.5
+        },
+        {
+          "text": "(261826)",
+          "confidence": 0.9014441967010498,
+          "center_x": 1004.5,
+          "center_y": 134.5
+        },
+        {
+          "text": "Casualty Ratio",
+          "confidence": 0.9783132672309875,
+          "center_x": 558,
+          "center_y": 143.75
+        }
+      ]
+    },
+    {
+      "y": 213.6875,
+      "blocks": [
+        {
+          "text": " VII Persian Immortal",
+          "confidence": 0.9051526188850403,
+          "center_x": 216.5,
+          "center_y": 212
+        },
+        {
+          "text": "133.100",
+          "confidence": 0.9252357482910156,
+          "center_x": 489,
+          "center_y": 213
+        },
+        {
+          "text": "VII Champion Pikemen",
+          "confidence": 0.9688007235527039,
+          "center_x": 755,
+          "center_y": 213.25
+        },
+        {
+          "text": "160.000",
+          "confidence": 0.9196792244911194,
+          "center_x": 1001,
+          "center_y": 214.5
+        }
+      ]
+    },
+    {
+      "y": 304.5,
+      "blocks": [
+        {
+          "text": "160.000",
+          "confidence": 0.9123278856277466,
+          "center_x": 1002,
+          "center_y": 304.5
+        }
+      ]
+    },
+    {
+      "y": 359.625,
+      "blocks": [
+        {
+          "text": "Gravely Wounded",
+          "confidence": 0.9755151271820068,
+          "center_x": 207,
+          "center_y": 359.5
+        },
+        {
+          "text": "580",
+          "confidence": 0.9962689876556396,
+          "center_x": 513,
+          "center_y": 360
+        },
+        {
+          "text": "Gravely Wounded",
+          "confidence": 0.9932447671890259,
+          "center_x": 728.5,
+          "center_y": 359.5
+        }
+      ]
+    },
+    {
+      "y": 413.25,
+      "blocks": [
+        {
+          "text": "M Lightly Wounded",
+          "confidence": 0.9188975691795349,
+          "center_x": 180,
+          "center_y": 413.5
+        },
+        {
+          "text": "2.321",
+          "confidence": 0.9347454905509949,
+          "center_x": 501.5,
+          "center_y": 415.5
+        },
+        {
+          "text": "L Lightly Wounded",
+          "confidence": 0.9095670580863953,
+          "center_x": 701.5,
+          "center_y": 412
+        }
+      ]
+    },
+    {
+      "y": 468.625,
+      "blocks": [
+        {
+          "text": "Remaining",
+          "confidence": 0.9960200190544128,
+          "center_x": 171,
+          "center_y": 468.5
+        },
+        {
+          "text": "130,199",
+          "confidence": 0.8990335464477539,
+          "center_x": 490,
+          "center_y": 469
+        },
+        {
+          "text": "Remaining",
+          "confidence": 0.887932538986206,
+          "center_x": 693.5,
+          "center_y": 468.5
+        }
+      ]
+    },
+    {
+      "y": 549,
+      "blocks": [
+        {
+          "text": "REWARDS",
+          "confidence": 0.9902034997940063,
+          "center_x": 146,
+          "center_y": 549
+        }
+      ]
+    }
+  ]
+
+# -----------------------------------------
+# Run the parser
+# -----------------------------------------
+
+parsed = extract_table(rows)
+
+# -----------------------------------------
+# Pretty print results
+# -----------------------------------------
+
+print("\n=== Parsed Table ===\n")
+for i, row in enumerate(parsed):
+    print(f"Row {i+1}:")
+    print(f"  Player Label: {row['player_label']}")
+    print(f"  Player Value: {row['player_value']}")
+    print(f"  Enemy Label:  {row['enemy_label']}")
+    print(f"  Enemy Value:  {row['enemy_value']}")
+    print()

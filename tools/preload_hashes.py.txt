@@ -1,0 +1,89 @@
+# tools/preload_hashes.py
+
+# one-time script to hash all icons + store in DB
+
+from io import BytesIO
+
+import requests
+from PIL import Image
+from tools.ison_resolver import resolve_hero_icon, resolve_mount_icon, resolve_skill_icon
+
+from db.connection import get_db
+from icons.hashing import compute_phash
+from icons.slugify import slugify
+
+# Example lists — replace with your real skill/hero/mount names
+SKILL_NAMES = [
+    "Act of Mercy",
+    "Precision Strike",
+    "Shield Wall",
+]
+
+HERO_NAMES = [
+    "Joan of Arc",
+    "Richard",
+    "Mulan",
+]
+
+MOUNT_NAMES = [
+    "Warhorse",
+    "Royal Charger",
+]
+
+def download_image(url: str) -> Image.Image:
+    response = requests.get(url)
+    response.raise_for_status()
+    return Image.open(BytesIO(response.content))
+
+def insert_icon_hash(cursor, icon_type, name, filename, url, phash, width, height):
+    cursor.execute(
+        """
+        INSERT INTO icon_hashes (icon_type, name, filename, url, phash, width, height)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (icon_type, name) DO UPDATE
+        SET phash = EXCLUDED.phash,
+            url = EXCLUDED.url,
+            updated_at = NOW();
+        """,
+        (icon_type, name, filename, url, phash, width, height)
+    )
+
+def process_icon(icon_type: str, name: str, resolver):
+    filename = slugify(name) + ".png"
+    url = resolver(name)
+
+    print(f"Processing {icon_type}: {name} → {url}")
+
+    img = download_image(url)
+    phash = compute_phash(img)
+    width, height = img.size
+
+    return filename, url, phash, width, height
+
+def preload_all_icons():
+    conn = get_db()
+    cursor = conn.cursor()
+
+    # Skills
+    for name in SKILL_NAMES:
+        filename, url, phash, width, height = process_icon("skill", name, resolve_skill_icon)
+        insert_icon_hash(cursor, "skill", name, filename, url, phash, width, height)
+
+    # Heroes
+    for name in HERO_NAMES:
+        filename, url, phash, width, height = process_icon("hero", name, resolve_hero_icon)
+        insert_icon_hash(cursor, "hero", name, filename, url, phash, width, height)
+
+    # Mounts
+    for name in MOUNT_NAMES:
+        filename, url, phash, width, height = process_icon("mount", name, resolve_mount_icon)
+        insert_icon_hash(cursor, "mount", name, filename, url, phash, width, height)
+
+    conn.commit()
+    cursor.close()
+    conn.close()
+
+    print("Icon hashing preload complete.")
+
+if __name__ == "__main__":
+    preload_all_icons()

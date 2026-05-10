@@ -1,0 +1,7 @@
+[branch "master"]
+	gk-last-accessed = 2026-01-26T13:08:32.216Z
+	gk-last-modified = 2026-01-26T13:08:32.216Z
+[branch "feat-summary-pipeline"]
+	gk-merge-base = master
+	gk-last-accessed = 2026-03-15T02:57:05.060Z
+	gk-last-modified = 2026-03-14T13:07:16.678Z

@@ -1,0 +1,8 @@
+0000000000000000000000000000000000000000 49f8e14f99a2d34027dc4230d5fb876a47eec0d5 Ianc22 <igouws@gmail.com> 1769185253 +0000	commit (initial): Add .gitignore and clean tracked files
+49f8e14f99a2d34027dc4230d5fb876a47eec0d5 b2bad0e49ea9b35629a55862f92ff4c2ef7d66c2 Ianc22 <igouws@gmail.com> 1769186318 +0000	commit: fuzzy_match name fix
+b2bad0e49ea9b35629a55862f92ff4c2ef7d66c2 52d26f3a19308ae1a7e5c117c4fda461f41c421b Ianc22 <igouws@gmail.com> 1769186805 +0000	commit: toml checks
+52d26f3a19308ae1a7e5c117c4fda461f41c421b 2dbd0c575c99cdad60cd4a0cb3e4fdfd6e0532f2 Ianc22 <igouws@gmail.com> 1769432761 +0000	commit: ruff fixes
+2dbd0c575c99cdad60cd4a0cb3e4fdfd6e0532f2 52d26f3a19308ae1a7e5c117c4fda461f41c421b Ianc22 <igouws@gmail.com> 1769432793 +0000	reset: moving to HEAD~
+52d26f3a19308ae1a7e5c117c4fda461f41c421b 7dc35aaf004d1f8981a6828158b890a385124489 Ianc22 <igouws@gmail.com> 1769432809 +0000	commit: ruff fixes
+7dc35aaf004d1f8981a6828158b890a385124489 52d26f3a19308ae1a7e5c117c4fda461f41c421b Ianc22 <igouws@gmail.com> 1769432830 +0000	reset: moving to HEAD~
+52d26f3a19308ae1a7e5c117c4fda461f41c421b 427fc5d4b18fa446832ba515357e6377e520ad99 Ianc22 <igouws@gmail.com> 1769432918 +0000	commit: Architecture refactor

@@ -1,0 +1,577 @@
+# visions/header_service.py
+
+# from typing import List, Dict, Any
+import re
+
+from visions.table_service import TROOP_KEYWORDS
+
+TRIBE_KEYWORDS = [
+    "tribe", "barbarian", "barbarian camp", "common tribe",
+    "savage tribe", "elite tribe", "monster"
+]
+
+PLAYER_TROOP_KEYWORDS = [
+    "immortal", "pikemen", "spearmen", "archer", "bowman",
+    "cavalry", "champion", "guard", "swordsman"
+]
+
+def detect_enemy_type(enemy_name, enemy_guild, enemy_level):
+    if enemy_guild:
+        return "Player"
+    if enemy_level is not None:
+        return "Tribe"
+    if enemy_name:
+        low = enemy_name.lower()
+        if any(k in low for k in TRIBE_KEYWORDS):
+            return "Tribe"
+    return "Player"
+
+
+def extract_enemy_empire_id(text):
+    if not text:
+        return None
+    m = re.search(r"#\s*(\d{1,4})", text.replace(" ", ""))
+    return f"#{m.group(1)}" if m else None
+
+def detect_battle_type(enemy_type):
+    return "pvp" if enemy_type == "Player" else "pve"
+
+def sanitize_empire_id(raw):
+    if not raw:
+        return None
+
+    # Extract "#digits"
+    m = re.search(r"#\s*(\d+)", raw)
+    if m:
+        return f"#{m.group(1)}"
+
+    # Fallback: extract digits only
+    digits = re.sub(r"\D", "", raw)
+    return f"#{digits}" if digits else None
+
+def split_guild_and_name(text):
+    if not text:
+        return None, None
+
+    # Normal case: [TAG] Name
+    m = re.match(r"\s*(\[[^]]+\])\s*(.*)", text)
+    if m:
+        return m.group(1), m.group(2) or None
+
+    # Fallback: OCR dropped the opening bracket → e.g. "TSL]Tashen"
+    m2 = re.match(r"\s*([A-Za-z0-9]+])\s*(.*)", text)
+    if m2:
+        raw = m2.group(1)  # e.g. "ITSL]"
+        # Extract last 3 letters before ]
+        core = raw[:-1]    # "ITSL"
+        guild = "[" + core[-3:] + "]"   # → "[TSL]"
+        name = m2.group(2) or None
+        return guild, name
+
+
+    return None, text.strip()
+
+
+def split_enemy_level_and_name(text):
+    if not text:
+        return None, None
+    t = text.strip()
+    m = re.match(r"(lv\.?\s*(\d+))\s*(.*)", t, re.IGNORECASE)
+    if m:
+        level_num = int(m.group(2))   # the number
+        name = m.group(3) or None     # the actual name
+        return level_num, name
+    return None, text
+
+def split_camel_case(name):
+    if not name:
+        return name
+    # Insert space before any capital letter that follows a lowercase letter
+    return re.sub(r'(?<=[a-zA-Z])(?=[A-Z][a-z])', ' ', name)
+
+
+def extract_header(rows):
+    """
+    Extracts header information from the first few OCR rows.
+    Handles:
+      - empire ID (garbage row like *#076)
+      - player name
+      - enemy name
+      - guild tags (future)
+      - power_change and enemy_power_change are filled later by battle_stats
+    """
+
+    header = {
+        "empire_id": None,
+        "player_name": None,
+        "enemy_name": None,
+        "power_change": None,
+        "enemy_power_change": None,
+        "guild_tag": None,
+        "enemy_guild_tag": None,
+        "enemy_level": None,
+        "enemy_type": None,
+        "battle_type": None,
+        "enemy_empire_id": None
+    }
+
+    # We only need the first 3–4 rows max
+    header_rows = rows[:4]
+
+    for row in header_rows:
+        texts = [b["text"] for b in row.get("blocks", [])]
+        if not texts:
+            continue
+        # -----------------------------------------
+        # 1. Empire ID row
+        # -----------------------------------------
+        if len(texts) == 1 and not any(c.isalpha() for c in texts[0]):
+            header["empire_id"] = sanitize_empire_id(texts[0])
+            continue
+        # -----------------------------------------
+        # 2. Player / Enemy name row
+        # -----------------------------------------
+        if len(texts) == 2:
+            left_raw, right_raw = texts
+            left = left_raw.lower()
+            right = right_raw.lower()
+
+            # Skip troop rows
+            if any(k in left for k in TROOP_KEYWORDS) or any(k in right for k in TROOP_KEYWORDS):
+                continue
+
+            # Extract names + guilds
+            guild, name = split_guild_and_name(left_raw)
+            enemy_guild, enemy_name_raw = split_guild_and_name(right_raw)
+
+            # Enemy level + name
+            level, enemy_name_clean = split_enemy_level_and_name(enemy_name_raw)
+            if enemy_guild is None:
+                enemy_name_clean = split_camel_case(enemy_name_clean)
+
+            # Assign
+            header["guild_tag"] = guild
+            header["player_name"] = name
+            header["enemy_guild_tag"] = enemy_guild
+            header["enemy_level"] = level
+            header["enemy_name"] = enemy_name_clean
+
+            if header["player_name"] is None:
+                header["player_name"] = "Unknown"
+            if header["enemy_name"] is None:
+                header["enemy_name"] = "Unknown"
+
+            # Classification
+            enemy_type = detect_enemy_type(enemy_name_clean, enemy_guild, level)
+            header["enemy_type"] = enemy_type
+            header["battle_type"] = detect_battle_type(enemy_type)
+
+            header["enemy_empire_id"] = (
+                extract_enemy_empire_id(right_raw)
+                if enemy_type == "Player" else None
+            )
+
+            continue
+
+        # -----------------------------------------
+        # Power loss + casualty ratio row
+        # -----------------------------------------
+        if len(texts) == 3:
+            # Extract casualty ratio
+            ratio_match = None
+
+            for t in texts:
+                m = re.search(r"\d+:\d+\+?", t)
+                if m:
+                    ratio_match = m.group(0)
+                    break
+
+            if ratio_match:
+                header["casualty_ratio"] = ratio_match
+
+                # Extract numeric power values
+            nums = []
+            for t in texts:
+                val = parse_power_value(t)
+                if val is not None:
+                    nums.append(val)
+
+            if len(nums) == 2:
+                header["power_change"] = nums[0]
+                header["enemy_power_change"] = nums[1]
+
+                continue
+
+
+
+    return header
+
+
+# -----------------------------
+# Helpers
+# -----------------------------
+
+# visions/table_service.py
+
+import re
+
+TROOP_KEYWORDS = [
+    "immortal", "pikemen", "spearmen", "archer", "bowman",
+    "cavalry", "champion", "guard", "swordsman"
+]
+
+EXPECTED_LABELS = [
+    "Losses",
+    "Gravely Wounded",
+    "Lightly Wounded",
+    "Remaining"
+]
+
+
+def normalize_label(text):
+    if not text:
+        return None
+    t = text.strip().lower()
+    if t in ["méritos", "méritos totales"]:
+        return "Merits"
+    return text.strip()
+
+
+def is_number(text):
+    try:
+        float(text.replace(",", "").replace(".", ""))
+        return True
+    except:
+        return False
+
+def is_rewards(label):
+    if not label:
+        return False
+    t = label.lower()
+    return "reward" in t
+
+def is_troop_info(label):
+    if not label:
+        return False
+    t = label.lower()
+    return "troop info" in t
+
+def is_merits_obtained(label):
+    if not label:
+        return False
+    t = label.lower()
+    return "merits obtained" in t
+
+def normalize_number(text):
+    if not text:
+        return 0
+    return int(text.replace(",", "").replace(".", ""))
+
+
+def classify_cell(block):
+    x = block["center_x"]
+    if x < 400:
+        return 1
+    if x < 600:
+        return 2
+    if x < 800:
+        return 3
+    return 4
+
+
+def extract_cell_value(blocks):
+    if not blocks:
+        return None, None
+
+    texts = [b["text"].strip() for b in blocks]
+
+    # Single block
+    if len(texts) == 1:
+        t = texts[0]
+        if is_number(t):
+            return None, normalize_number(t)
+        return normalize_label(t), None
+
+    # Multi-block: last numeric → value
+    if is_number(texts[-1]):
+        label = " ".join(texts[:-1])
+        return normalize_label(label), normalize_number(texts[-1])
+
+    # Otherwise label only
+    return normalize_label(" ".join(texts)), None
+
+TROOP_TIER_POWER = {
+    "I": 1,
+    "II": 2,
+    "III": 3,
+    "IV": 4,
+    "V": 5,
+    "VI": 6,
+    "VII": 7,
+    "VIII": 8,
+    "IX": 9,
+    "X": 10
+}
+
+def calculate_power_from_summary(side):
+    losses = side["losses"]
+    gravely = side["gravely_wounded"]
+    lightly = side["lightly_wounded"]
+    tier = side["troop_tier"]
+
+    tier_power = TROOP_TIER_POWER.get(tier, 0)
+
+    return -(losses + gravely + lightly) * tier_power
+
+
+RATIO_RE = re.compile(r"\d+:\d+\+?")
+
+SUMMARY_LABELS = [
+    "losses",
+    "gravely wounded",
+    "lightly wounded",
+    "remaining"
+]
+
+def clean_icon_prefix(label):
+    if not label:
+        return label
+
+    lower = label.lower().strip()
+
+    # If label ends with a known summary label, strip leading single-letter prefix
+    for s in SUMMARY_LABELS:
+        if lower.endswith(s):
+            parts = label.split(" ", 1)
+            if len(parts) == 2 and len(parts[0]) == 1 and parts[0].isalpha():
+                return parts[1].strip()
+            return label.strip()
+
+    return label.strip()
+
+def parse_power_value(text, is_loss=True):
+    """
+    Normalizes OCR'd power values like:
+      "160,000", "160.000", "160 000", "160000", "-160,000", "160000+"
+    Ensures the result is always a negative integer when is_loss=True.
+    """
+    if not text:
+        return None
+
+    # Remove all formatting noise
+    cleaned = re.sub(r"[^\d+-]", "", text)
+
+    # If OCR dropped the minus, force negative
+    if cleaned.isdigit():
+        cleaned = "-" + cleaned
+
+    # If it already has + or -, leave it
+    if cleaned.lstrip("+-").isdigit():
+        val = int(cleaned)
+        return -abs(val) if is_loss else val
+
+    return None
+
+
+def is_header_name_row(player_label, enemy_label, before_troop_row=True):
+    """
+    Only skip rows BEFORE the troop row.
+    After troop row, everything is table content.
+    """
+
+    if not before_troop_row:
+        return False
+
+    pl = (player_label or "").strip()
+    el = (enemy_label or "").strip()
+
+    # Garbage row: neither side has alphabetic sequences
+    if (pl and not any(c.isalpha() for c in pl)) and (not el or not any(c.isalpha() for c in el)):
+        return True
+
+    # Name row: both sides have alphabetic content but no troop keywords
+    if pl and el:
+        pl_l = pl.lower()
+        el_l = el.lower()
+        if not any(k in pl_l for k in TROOP_KEYWORDS)
+        and not any(k in el_l for k in TROOP_KEYWORDS):
+            return True
+
+    return False
+
+
+def extract_table(rows):
+    table = []
+    structured_rows = []
+    troop_row_index = None
+
+    # -----------------------------
+    # Pass 0: Filter out non-table rows
+    # -----------------------------
+    filtered_rows = []
+    for r in rows:
+        texts = [b["text"] for b in r["blocks"]]
+        joined = " ".join(texts).lower()
+
+        if re.search(r"\(\d+[,\.]?\d*\)", joined):
+            continue
+        if re.search(r"\d+:\d+\+?", joined):
+            continue
+        if "reward" in joined:
+            continue
+        if "troop info" in joined:
+            continue
+        if "merits obtained" in joined:
+            continue
+
+        filtered_rows.append(r)
+
+    # -----------------------------
+    # Pass 1: classify blocks into cells
+    # -----------------------------
+    for r in filtered_rows:
+        cells = {1: [], 2: [], 3: [], 4: []}
+        for b in r["blocks"]:
+            cell = classify_cell(b)
+            cells[cell].append(b)
+        structured_rows.append(cells)
+
+    # -----------------------------
+    # Pass 2: extract label/value per cell
+    # -----------------------------
+    for i, cells in enumerate(structured_rows):
+        p_label, p_value = extract_cell_value(cells[1])
+        p2_label, p2_value = extract_cell_value(cells[2])
+        e_label, e_value = extract_cell_value(cells[3])
+        e2_label, e2_value = extract_cell_value(cells[4])
+
+        player_label = clean_icon_prefix(p_label or p2_label)
+        player_value = p_value or p2_value or 0
+        enemy_label = clean_icon_prefix(e_label or e2_label)
+        enemy_value = e_value or e2_value or 0
+
+        # Skip header/name rows BEFORE troop row
+        before_troop = troop_row_index is None
+        if is_header_name_row(player_label, enemy_label, before_troop):
+            continue
+
+        # Detect troop row
+        if player_label and enemy_label:
+            if any(k in player_label.lower() for k in TROOP_KEYWORDS) or \
+               any(k in enemy_label.lower() for k in TROOP_KEYWORDS):
+                troop_row_index = i
+
+        # Detect Remaining row even if only one side has the label
+        if (player_label and "remaining" in player_label.lower()) or \
+        (enemy_label and "remaining" in enemy_label.lower()):
+            row_label = "Remaining"
+        else:
+            # Unified row_label
+            if player_label == enemy_label:
+                row_label = player_label
+            else:
+                row_label = "troop"
+
+
+        table.append({
+            "row_label": row_label,
+            "player_label": player_label if row_label == "troop" else None,
+            "player_value": player_value,
+            "enemy_label": enemy_label if row_label == "troop" else None,
+            "enemy_value": enemy_value
+        })
+
+    # -----------------------------
+    # Pass 3: expected label fallback
+    # -----------------------------
+    if troop_row_index is not None:
+        label_index = 0
+        for i in range(1, len(table)):
+            row = table[i]
+
+            if label_index >= 4:
+                break
+
+            # The row Labels
+            expected = EXPECTED_LABELS[label_index]
+
+            # Assign row label if missing
+            if row["row_label"] is None:
+                row["row_label"] = expected
+
+            # Ensure numeric values
+            if row["player_value"] is None:
+                row["player_value"] = 0
+            if row["enemy_value"] is None:
+                row["enemy_value"] = 0
+
+            label_index += 1
+
+    return table
+
+
+def extract_battle_stats(rows, summary=None):
+    """
+    Extracts:
+      - player_power_loss
+      - enemy_power_loss
+      - casualty_ratio
+
+    Uses OCR header row if available.
+    Falls back to calculated power if OCR misses it.
+    """
+
+    stats = {
+        "player_power_loss": None,
+        "enemy_power_loss": None,
+        "casualty_ratio": None
+    }
+
+    # -----------------------------
+    # Pass 1: Try OCR header row
+    # -----------------------------
+    for row in rows:
+        texts = [b["text"] for b in row["blocks"]]
+        joined = " ".join(texts).lower()
+
+        # Skip coordinate rows
+        if re.search(r"\(\d+[,\.]?\d*\)", joined):
+            continue
+
+        # Detect ratio row
+        ratio = None
+        for t in texts:
+            m = RATIO_RE.search(t)
+            if m:
+                ratio = m.group(0)
+                break
+
+        if ratio:
+            nums = []
+            for t in texts:
+                val = parse_power_value(t)
+                if val is not None:
+                    nums.append(val)
+
+            if len(nums) == 2:
+                stats["player_power_loss"] = -abs(nums[0])
+                stats["enemy_power_loss"] = -abs(nums[1])
+                stats["casualty_ratio"] = ratio
+
+            break
+
+    # -----------------------------
+    # Pass 2: Fallback calculation
+    # -----------------------------
+    if summary:
+        player = summary["player"]
+        enemy = summary["enemy"]
+
+        # Only fill missing values
+        if stats["player_power_loss"] is None:
+            stats["player_power_loss"] = calculate_power_from_summary(player)
+
+        if stats["enemy_power_loss"] is None:
+            stats["enemy_power_loss"] = calculate_power_from_summary(enemy)
+
+    return stats

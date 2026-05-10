@@ -1,0 +1,42 @@
+# tools/preload_hero_head_icons.py
+
+import os
+
+from PIL import Image
+
+from db.connection import get_db
+from icons.hashing import compute_phash
+
+HEAD_FOLDER = "assets/icons/heroes"
+
+def preload_hero_head_icons():
+    conn = get_db()
+    cur = conn.cursor()
+
+    cur.execute("SELECT name FROM heroes ORDER BY name")
+    heroes = [row[0] for row in cur.fetchall()]
+
+    for name in heroes:
+        filename = f"{name.lower().replace(' ', '-')}-icon.png"
+        path = os.path.join(HEAD_FOLDER, filename)
+
+        if not os.path.exists(path):
+            print(f"Missing head icon for {name}")
+            continue
+
+        img = Image.open(path)
+        phash = compute_phash(img)
+
+        cur.execute("""
+            INSERT INTO icon_hashes (icon_type, name, phash)
+            VALUES ('hero_head', %s, %s)
+            ON CONFLICT (icon_type, name)
+            DO UPDATE SET phash = EXCLUDED.phash;
+        """, (name, str(phash)))
+
+    conn.commit()
+    cur.close()
+    conn.close()
+
+if __name__ == "__main__":
+    preload_hero_head_icons()

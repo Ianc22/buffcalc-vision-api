@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Vision Playground</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <style>
+    .section { margin-bottom: 20px; }
+    .debug-img { max-width: 100%; border: 1px solid #444; margin: 5px 0; }
+    details { margin-top: 10px; }
+    summary { cursor: pointer; font-weight: bold; }
+    .thresholds label, .selectors label {
+      display: block;
+      margin: 6px 0;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div id="form-section" class="section">
+    <h1>Vision Playground</h1>
+
+    <form id="uploadForm" enctype="multipart/form-data">
+
+      <div class="selectors">
+        <label>Prefix:
+          <select id="prefix">
+            <option value="unclassified_runs">unclassified_runs</option>
+            <option value="geometry_runs">geometry_runs</option>
+            <option value="comparison_runs">comparison_runs</option>
+          </select>
+        </label>
+
+        <label>Save Mode:
+          <select id="saveMode">
+            <option value="storage">storage</option>
+            <option value="local">local</option>
+            <option value="full">full</option>
+            <option value="none">none</option>
+            <option value="geometry_debug">geometry_debug</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="thresholds">
+        <label>Panel Top Threshold
+          <input type="number" id="panelTop" step="0.01" value="0.55">
+        </label>
+
+        <label>Tab Strip Threshold
+          <input type="number" id="tabStrip" step="0.01" value="0.45">
+        </label>
+
+        <label>Panel Bottom Threshold
+          <input type="number" id="panelBottom" step="0.01" value="0.50">
+        </label>
+      </div>
+
+      <input type="file" name="file" id="fileInput">
+      <button type="submit">Run</button>
+    </form>
+
+    <label style="margin-top:20px; display:flex; align-items:center;">
+      <input type="checkbox" id="liveMode" style="margin-right:8px;">
+      Enable Live Mode
+    </label>
+
+    <div id="result"></div>
+  </div>
+
+  <div id="debug-section" class="section"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

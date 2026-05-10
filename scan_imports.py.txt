@@ -1,0 +1,28 @@
+import os
+
+TARGETS = [
+    "clean_ocr_blocks",
+    "filter_low_confidence",
+    "match_icon",
+    "compute_confidence",
+    "apply_fallbacks",
+    "ocr_utils",
+    "icon_matching",
+    "confidence",
+    "fallbacks",
+]
+
+print("Scanning for legacy imports...\n")
+
+for root, dirs, files in os.walk("visions"):
+    for f in files:
+        if f.endswith(".py"):
+            path = os.path.join(root, f)
+            try:
+                text = open(path, "r", errors="ignore").read()
+            except:
+                continue
+
+            for target in TARGETS:
+                if target in text:
+                    print(f"FOUND '{target}' in {path}")

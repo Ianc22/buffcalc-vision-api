@@ -1,0 +1,56 @@
+# Python junk
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.zip
+*.jpg
+*.png
+*.pdf
+
+# Virtual environments
+.venv/
+venv/
+**/.venv/
+**/venv/
+
+# Node / Angular
+node_modules/
+dist/
+.angular/
+
+# OS junk
+.DS_Store
+
+# Git
+.git
+.gitignore
+
+# Editor junk
+.history/
+.vscode/
+.idea/
+.lh
+.mypy_cache
+.pytest_cache
+.ruff_cache
+
+# Archives
+*.zip
+
+screenshots/
+hero_library_output/
+headshots/
+DELETE/
+visions/_archive
+
+tests/
+.git/
+
+
+visions_geom/
+tests/
+test*.*
+debug_output/
+calibration_output/

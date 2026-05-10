@@ -1,0 +1,46 @@
+# --- Python ---
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.pdb
+
+# --- Virtual environments ---
+venv/
+.env/
+.venv/
+env/
+
+# --- IDE / Editor ---
+.vscode/
+.idea/
+*.swp
+
+# --- OS junk ---
+.DS_Store
+Thumbs.db
+
+# --- Build / Packaging ---
+build/
+dist/
+*.egg-info/
+
+# --- Logs ---
+*.log
+
+# --- Cache ---
+.cache/
+
+
+screenshots/
+hero_library_output/
+headshots/
+
+visions/_archive/
+.history
+.lh
+calibration_output
+test_results/*
+tests/output/*
+firebase-data/*
+firebase-export-1772646664931GbPFUB/*

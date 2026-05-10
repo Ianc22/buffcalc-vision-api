@@ -1,0 +1,16 @@
+# tools/icon_resolver.py
+
+# resolve_skill_icon(), resolve_hero_icon(), etc.
+
+from config.settings import ICON_SOURCE_BASE_URL
+from icons.slugify import slugify
+
+
+def resolve_skill_icon(name: str) -> str:
+    return f"{ICON_SOURCE_BASE_URL}/skills/{slugify(name)}.png"
+
+def resolve_hero_icon(name: str) -> str:
+    return f"{ICON_SOURCE_BASE_URL}/heroes/{slugify(name)}.png"
+
+def resolve_hero_head_icon(name: str) -> str:
+    return f"{ICON_SOURCE_BASE_URL}/heroes/{slugify(name)}-icon.png"

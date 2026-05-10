@@ -1,0 +1,101 @@
+# visions_geom/geometry/phase_spec.py
+
+# ============================================================
+#  GEOMETRY ENGINE
+# ============================================================
+
+
+import numpy as np
+
+from visions_geom.geometry.geometry import PhaseSpec
+from visions_geom.geometry.legacy.panel_and_tabs import scan_region, vertical_signal
+
+
+def run_ordered_threshold_pipeline(signal, phases: list[PhaseSpec]):
+    """
+    phases: list[PhaseSpec]
+    Returns: dict mapping phase.name -> detected y (or tuple for 'first_last').
+    """
+
+    results: dict[str, int | tuple[int, int] | None] = {}
+    start = 0
+    N = len(signal)
+
+    for i, phase in enumerate(phases):
+        is_last = (i == len(phases) - 1)
+
+        # Default mode: first for all except last → last
+        mode = phase.mode or ("last" if is_last else "first")
+
+        clusters = scan_region(signal, start, N, phase.threshold)
+
+        if not clusters:
+            results[phase.name] = None
+            continue
+
+        filtered = []
+        for c in clusters:
+            y1, y2 = c[0], c[-1]
+            height = y2 - y1 + 1
+
+            # Width filter (removes text + noise)
+            if height < phase.min_width:
+                continue
+
+            # Strength filter (removes faint garbage)
+            strength = signal[y1:y2+1].mean()
+            if strength < phase.min_strength:
+                continue
+
+            filtered.append(c)
+
+        clusters = filtered
+
+        if mode == "first":
+            y = int(np.mean(clusters[0]))
+
+        elif mode == "last":
+            y = int(np.mean(clusters[-1]))
+
+        elif mode == "first_last":
+            y = (
+                int(np.mean(clusters[0])),
+                int(np.mean(clusters[-1])),
+            )
+
+        elif phase.mode == "first_next":
+            # Need at least two valid clusters
+            if len(clusters) >= 2:
+                y1 = int(np.mean(clusters[0]))
+                y2 = int(np.mean(clusters[1]))
+
+                # Distance constraints (optional)
+                dist = y2 - y1
+                if phase.min_dist is not None and dist < phase.min_dist:
+                    return None
+                if phase.max_dist is not None and dist > phase.max_dist:
+                    return None
+
+                return (y1, y2)
+
+            # Only one cluster found → not enough info
+            return None
+
+        else:
+            raise ValueError(f"Unknown mode: {mode}")
+
+        results[phase.name] = y
+
+        # Advance start for next phase
+        if isinstance(y, tuple):
+            start = y[-1] + 1
+        else:
+            start = y + 1
+
+    return results
+
+
+def detect_geometry_raw(img, phases: list[PhaseSpec]):
+    signal = vertical_signal(img)
+    return run_ordered_threshold_pipeline(signal, phases)
+
